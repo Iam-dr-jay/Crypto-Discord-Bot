@@ -1,72 +1,48 @@
-# Import necessary libraries
-import discord
-from discord.ext import commands, tasks
-import requests
-import asyncio
-import os
+# Crypto Discord Bot
 
-# Load environment variables
-DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
-WALLET_ADDRESS = os.getenv("WALLET_ADDRESS")
-BINANCE_API_URL = os.getenv("BINANCE_API_URL", "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
+A Discord bot that posts the Bitcoin price from Binance every 5 minutes to text channels whose names contain `market-feed`. Use `!btc` to get the current price on demand. Every 10 minutes, the bot also checks members' payments and grants the `VIP Member` role to verified members.
 
-# Set bot command prefix and intents
-intents = discord.Intents.default()
-intents.messages = True
-intents.guilds = True
-intents.members = True
+## Setup
 
-bot = commands.Bot(command_prefix="!", intents=intents)
+1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications) and enable the **Server Members Intent** for it.
+2. Create a role named `VIP Member` in your server. Give the bot permission to manage roles and place the bot's role above `VIP Member`. Create a text channel with `market-feed` in its name.
+3. Install the dependencies with Python 3:
 
-# Function to fetch BTC price from Binance API
-async def get_btc_price():
-    try:
-        response = requests.get(BINANCE_API_URL)
-        data = response.json()
-        price = data["price"]
-        return f"Current BTC Price: ${price}"
-    except Exception as e:
-        return f"Error fetching price: {e}"
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
 
-# Function to check BTC transactions (Placeholder - Replace with API call)
-async def check_btc_transactions():
-    # Simulated response (Replace with real API logic)
-    return "SimulatedTxHash", 0.01  # Example transaction amount
+4. Set the environment variables and run the bot:
 
-# Background task to fetch BTC price updates
-@tasks.loop(minutes=5)
-async def btc_price_update():
-    price = await get_btc_price()
-    for guild in bot.guilds:
-        for channel in guild.text_channels:
-            if "market-feed" in channel.name:  # Send to market-feed channel
-                await channel.send(price)
+```bash
+export DISCORD_BOT_TOKEN="your-discord-bot-token"
+python Bot.py
+```
 
-# Background task to check BTC payments
-@tasks.loop(minutes=10)
-async def check_payments():
-    tx_hash, amount = await check_btc_transactions()
-    if tx_hash:
-        for guild in bot.guilds:
-            vip_role = discord.utils.get(guild.roles, name="VIP Member")
-            if vip_role:
-                for member in guild.members:
-                    if not vip_role in member.roles:
-                        await member.add_roles(vip_role)
-                        await member.send(f"Payment of {amount} BTC received! You have been granted VIP access.")
+The bot reads variables directly from the process environment. It does not load a `.env` file, even though `python-dotenv` is listed in the requirements. Never commit your token.
 
-# Event: Bot Ready
-@bot.event
-async def on_ready():
-    print(f"Logged in as {bot.user}")
-    btc_price_update.start()
-    check_payments.start()
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DISCORD_BOT_TOKEN` | Yes | Discord bot token. |
+| `BINANCE_API_URL` | No | Price endpoint. Defaults to Binance's BTC/USDT ticker. |
+| `PAID_USER_IDS_FILE` | No | Path to a private JSON file listing Discord user IDs whose payments have been confirmed. |
+| `WALLET_ADDRESS` | No | Read by the bot, but currently unused. |
 
-# Command: Get BTC Price
-@bot.command()
-async def btc(ctx):
-    price = await get_btc_price()
-    await ctx.send(price)
 
-# Run bot
-bot.run(DISCORD_BOT_TOKEN)
+## VIP verification
+
+No payment provider is connected. By default, `verify_payment(member)` returns `False`, so the bot grants no new VIP access and logs the unverified members. Verification errors also deny access.
+
+To approve payments manually, create a JSON file outside this repository containing the Discord user IDs of people whose payments you have confirmed:
+
+```json
+["123456789012345678"]
+```
+
+Then set `PAID_USER_IDS_FILE=/path/to/paid-users.json` before starting the bot. The file is read again on each check. A missing or invalid file denies access.
+
+To automate verification, replace the `TODO` at the end of `verify_payment(member)` in `Bot.py` with your payment provider's check. Return `True` only when that specific member's payment is confirmed complete. `WALLET_ADDRESS` does not enable any transaction monitoring.
+
+The bot only adds roles. It does not remove VIP access from existing `VIP Member` holders, including anyone who received the role under the previous behavior. Review that role in your server and remove anyone who should not have it.
